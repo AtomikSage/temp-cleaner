@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 Temp Cleaner — очистка временных файлов и кэшей Windows.
 Сначала считает, сколько освободится, чистит только отмеченные категории.
@@ -294,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     ensure_admin()
     hide_console()
-    webbrowser.open(f"http://localhost:{PORT}")
+    if not os.environ.get("EMBEDDED"):
+        webbrowser.open(f"http://localhost:{PORT}")
 
     def watchdog():
         while True:

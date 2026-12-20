@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Temp Cleaner</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; font-family:'Segoe UI',system-ui,sans-serif; }
+  body { min-height:100vh; background: radial-gradient(1200px 600px at 20% 10%, #1b2a4a 0%, #0d1117 55%); color:#e6edf3; padding:24px; display:flex; justify-content:center; }
+  .wrap { width:100%; max-width:760px; }
+  .card { background:rgba(22,27,34,.92); border:1px solid #30363d; border-radius:16px; padding:28px; box-shadow:0 20px 60px rgba(0,0,0,.5); backdrop-filter:blur(8px); margin-bottom:16px; overflow:hidden; }
+  h1 { font-size:22px; color:#79c0ff; margin-bottom:4px; }
+  .sub { color:#8b949e; font-size:13px; margin-bottom:20px; }
+  button.go { padding:11px 22px; border:none; border-radius:10px; font-size:14px; font-weight:600; cursor:pointer; color:#fff; background:linear-gradient(135deg,#1f6feb,#388bfd); margin-right:8px; }
+  button.go:hover:not(:disabled) { background:linear-gradient(135deg,#388bfd,#58a6ff); }
+  button.go:disabled { opacity:.5; cursor:not-allowed; }
+  button.danger { padding:11px 18px; background:rgba(248,81,73,.15); border:1px solid rgba(248,81,73,.4); border-radius:10px; color:#f85149; font-size:14px; font-weight:600; cursor:pointer; }
+  button.danger:hover:not(:disabled) { background:rgba(248,81,73,.3); }
+  .cat { display:flex; align-items:center; gap:12px; padding:12px 6px; border-bottom:1px solid #21262d; }
+  .cat:last-child { border-bottom:none; }
+  .cat input[type=checkbox] { width:17px; height:17px; accent-color:#f85149; }
+  .cat .info { flex:1; }
+  .cat .name { font-size:14.5px; color:#e6edf3; }
+  .cat .desc { font-size:12px; color:#8b949e; font-family:Consolas,monospace; }
+  .cat .size { font-family:Consolas,monospace; font-size:14px; color:#d29922; white-space:nowrap; }
+  .summary { margin:14px 0; padding:12px 14px; background:rgba(31,111,235,.1); border:1px solid rgba(56,139,253,.35); border-radius:10px; color:#79c0ff; font-size:14.5px; display:none; }
+  .log { background:#010409; border:1px solid #30363d; border-radius:8px; padding:12px; font-family:Consolas,monospace; font-size:12px; color:#7ee787; max-height:160px; overflow:auto; white-space:pre-wrap; margin-top:14px; display:none; }
+  .spin { color:#8b949e; font-size:13px; margin-top:10px; }
+</style></head><body>
+<div class="wrap">
+<div class="card">
+  <h1>Temp Cleaner</h1>
+  <div class="sub">Сначала считаем, сколько освободится — чистим только отмеченное · всё локально (127.0.0.1)</div>
+  <button class="go" id="analyze" onclick="analyze()">Посчитать мусор</button>
+  <button class="danger" id="clean" onclick="clean()" style="display:none">Очистить отмеченное</button>
+  <div class="spin" id="spin"></div>
+  <div class="summary" id="summary"></div>
+</div>
+<div class="card" id="cats" style="display:none"></div>
+<div class="card"><div class="log" id="log"></div></div>
+</div>
+<script>
+let CATS = [];
+async function analyze(){
+  document.getElementById('spin').textContent = 'Считаю размеры...';
+  document.getElementById('analyze').disabled = true;
+  const r = await (await fetch('/api/analyze', {method:'POST'})).json();
+  CATS = r.categories;
+  document.getElementById('spin').textContent = '';
+  document.getElementById('analyze').disabled = false;
+  renderCats();
+}
+function fmt(n){ if(n>1073741824) return (n/1073741824).toFixed(1)+' ГБ'; if(n>1048576) return (n/1048576).toFixed(1)+' МБ'; if(n>1024) return (n/1024).toFixed(0)+' КБ'; return n+' Б'; }
+function renderCats(){
+  const box = document.getElementById('cats');
+  box.style.display = 'block';
+  box.innerHTML = CATS.map(c =>
+    `<div class="cat"><input type="checkbox" id="c_${c.id}" ${c.exists && c.size > 0 ? 'checked' : ''} ${!c.exists ? 'disabled' : ''}>` +
+    `<div class="info"><div class="name">${c.name}</div><div class="desc">${c.desc}</div></div>` +
+    `<div class="size">${c.exists ? fmt(c.size) : 'нет'}</div></div>`).join('');
+  const total = CATS.reduce((a,c) => a + (c.exists ? c.size : 0), 0);
+  const s = document.getElementById('summary');
+  s.style.display = 'block';
+  s.textContent = `Всего можно освободить: ${fmt(total)}`;
+  document.getElementById('clean').style.display = 'inline-block';
+}
+async function clean(){
+  const ids = CATS.filter(c => document.getElementById('c_' + c.id).checked).map(c => c.id);
+  if(!ids.length) return;
+  if(!confirm('Очистить выбранные категории? Заблокированные файлы будут пропущены.')) return;
+  document.getElementById('clean').disabled = true;
+  document.getElementById('spin').textContent = 'Чищу...';
+  const r = await (await fetch('/api/clean', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ids})})).json();
+  document.getElementById('clean').disabled = false;
+  document.getElementById('spin').textContent = '';
+  const logBox = document.getElementById('log');
+  logBox.style.display = 'block';
+  logBox.textContent = r.log.join('\n');
+  const s = document.getElementById('summary');
+  s.textContent = `Освобождено: ${fmt(r.freed)}${r.errors ? ' (пропущено заблокированных объектов: ' + r.errors + ')' : ''}`;
+  analyze();
+}
+setInterval(()=>fetch('/api/heartbeat'), 3000);
+analyze();
+</script></body></html>
